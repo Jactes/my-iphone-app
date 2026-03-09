@@ -1,0 +1,974 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Abyssal Maze</title>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body, html {
+            margin: 0; padding: 0;
+            width: 100%; height: 100%;
+            background-color: #050510;
+            overflow: hidden;
+            font-family: 'Press Start 2P', monospace;
+            color: white;
+            touch-action: none;
+        }
+        #gameCanvas {
+            display: block;
+            width: 100%; height: 100%;
+        }
+        #uiLayer {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            padding: 20px;
+        }
+        .hud-text {
+            text-shadow: 2px 2px 0px #000;
+            font-size: 16px;
+        }
+        @media (max-width: 768px) {
+            .hud-text { font-size: 12px; }
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+    
+    <div id="uiLayer">
+        <div>
+            <div style="display: flex; justify-content: space-between; width: 100%;">
+                <div class="hud-text" id="levelDisplay">Level: 1</div>
+                <div class="hud-text" id="radarDisplay" style="color: #00ffff; display: none;">📡 RADAR</div>
+            </div>
+            <div style="display: flex; justify-content: space-between; width: 100%; margin-top: 10px;">
+                <div class="hud-text" id="hideDisplay" style="color: #aaaaaa;">HIDE (Q): 100%</div>
+                <div class="hud-text" id="bombDisplay" style="color: #ffb703;">BOMBS (E): 0</div>
+            </div>
+            <div class="hud-text" id="statusDisplay" style="color: #55ff55; text-align: center; margin-top: 15px;"></div>
+            <div class="hud-text" id="doomDisplay" style="color: #ff3333; font-size: 20px; display: none; text-align: center; margin-top: 15px;"></div>
+            <div class="hud-text" id="debugDisplay" style="color: #ffff00; font-size: 12px; text-align: left; margin-top: 15px; opacity: 0.7;">Debug: 'M' map | 'G' skip lvl</div>
+        </div>
+        <div></div> <!-- Spacer -->
+    </div>
+
+<script>
+/** * PIXEL ART DATA */
+const SPRITES = {
+    player: [
+        [0,0,1,1,1,1,0,0],
+        [0,1,3,3,3,3,1,0],
+        [1,3,2,3,3,2,3,1],
+        [1,3,3,3,3,3,3,1],
+        [0,1,3,3,3,3,1,0],
+        [0,1,4,1,1,4,1,0],
+        [1,4,4,1,1,4,4,1],
+        [1,1,1,0,0,1,1,1]
+    ],
+    monster: [
+        [0,1,1,1,1,1,1,0],
+        [1,5,5,5,5,5,5,1],
+        [1,5,1,5,5,1,5,1],
+        [1,5,6,5,5,6,5,1],
+        [1,5,5,5,5,5,5,1],
+        [1,5,1,5,5,1,5,1],
+        [1,5,5,1,1,5,5,1],
+        [1,0,1,0,0,1,0,1]
+    ],
+    portal: [
+        [0,0,1,1,1,1,0,0],
+        [0,1,7,8,8,7,1,0],
+        [1,7,8,7,7,8,7,1],
+        [1,8,7,8,8,7,8,1],
+        [1,8,7,8,8,7,8,1],
+        [1,7,8,7,7,8,7,1],
+        [0,1,7,8,8,7,1,0],
+        [0,0,1,1,1,1,0,0]
+    ],
+    radar: [
+        [0,0,0,9,9,0,0,0],
+        [0,0,9,10,10,9,0,0],
+        [0,9,0,0,0,0,9,0],
+        [9,0,0,9,9,0,0,9],
+        [0,0,0,9,9,0,0,0],
+        [0,0,0,1,1,0,0,0],
+        [0,0,1,1,1,1,0,0],
+        [0,1,1,1,1,1,1,0]
+    ],
+    bomb: [
+        [0,0,0,16,0,0,0,0],
+        [0,0,1,1,1,0,0,0],
+        [0,1,14,14,14,1,0,0],
+        [1,14,2,14,14,14,1,0],
+        [1,14,14,14,14,14,1,0],
+        [0,1,14,14,14,1,0,0],
+        [0,0,1,1,1,0,0,0],
+        [0,0,0,0,0,0,0,0]
+    ],
+    spike: [
+        [0,0,0,0,0,0,0,0],
+        [0,0,1,0,0,1,0,0],
+        [0,1,15,1,1,15,1,0],
+        [1,15,15,15,15,15,15,1],
+        [1,15,1,15,15,1,15,1],
+        [1,15,1,15,15,1,15,1],
+        [1,1,1,1,1,1,1,1],
+        [0,0,0,0,0,0,0,0]
+    ],
+    dart: [
+        [0,0,1,1,1,1,0,0],
+        [0,1,16,16,16,16,1,0],
+        [1,16,1,16,16,1,16,1],
+        [1,16,16,16,16,16,16,1],
+        [0,1,16,16,16,16,1,0],
+        [0,0,1,16,16,1,0,0],
+        [0,0,0,1,1,0,0,0],
+        [0,0,0,0,0,0,0,0]
+    ],
+    chaserIdle: [
+        [0,0,1,1,1,1,0,0],
+        [0,1,11,11,11,11,1,0],
+        [1,11,2,11,11,2,11,1],
+        [1,11,11,11,11,11,11,1],
+        [1,13,11,11,11,11,13,1],
+        [1,11,13,13,13,13,11,1],
+        [0,1,11,11,11,11,1,0],
+        [0,0,1,1,1,1,0,0]
+    ],
+    chaserAttack: [
+        [0,1,1,1,1,1,1,0],
+        [1,11,2,11,11,2,11,1],
+        [1,11,11,11,11,11,11,1],
+        [1,12,12,12,12,12,12,1],
+        [1,1,2,1,1,2,1,1],
+        [1,12,12,12,12,12,12,1],
+        [1,11,11,11,11,11,11,1],
+        [0,1,1,1,1,1,1,0]
+    ],
+    battery: [
+        [0,0,0,1,1,0,0,0],
+        [0,0,1,17,17,1,0,0],
+        [0,1,17,17,17,17,1,0],
+        [1,17,2,17,17,2,17,1],
+        [1,17,17,17,17,17,17,1],
+        [0,1,17,17,17,17,1,0],
+        [0,0,1,1,1,1,0,0],
+        [0,0,0,0,0,0,0,0]
+    ],
+    boots: [ 
+        [0,0,0,0,0,0,0,0],
+        [0,0,1,1,0,1,1,0],
+        [0,1,18,1,1,18,1,0],
+        [0,1,18,1,1,18,1,0],
+        [1,18,18,1,1,18,18,1],
+        [1,18,18,1,1,18,18,1],
+        [1,1,1,1,1,1,1,1],
+        [0,0,0,0,0,0,0,0]
+    ],
+    ticker: [ 
+        [0,0,1,1,1,1,0,0],
+        [0,1,19,19,19,19,1,0],
+        [1,19,2,19,19,2,19,1],
+        [1,19,19,1,1,19,19,1],
+        [1,19,19,1,1,19,19,1],
+        [0,1,19,19,19,19,1,0],
+        [0,0,1,1,1,1,0,0],
+        [0,0,0,0,0,0,0,0]
+    ],
+    key: [
+        [0,0,0,0,0,0,0,0],
+        [0,0,1,1,1,0,0,0],
+        [0,1,6,1,6,1,0,0],
+        [0,1,6,6,6,1,0,0],
+        [0,0,1,6,1,0,0,0],
+        [0,0,1,6,1,1,0,0],
+        [0,0,1,6,6,1,0,0],
+        [0,0,0,1,1,0,0,0]
+    ],
+    lock: [
+        [0,0,1,1,1,1,0,0],
+        [0,1,15,0,0,15,1,0],
+        [1,15,0,0,0,0,15,1],
+        [1,1,1,1,1,1,1,1],
+        [1,6,6,6,6,6,6,1],
+        [1,6,6,1,1,6,6,1],
+        [1,6,6,6,6,6,6,1],
+        [1,1,1,1,1,1,1,1]
+    ]
+};
+
+const PALETTE = {
+    0: null, 1: '#000000', 2: '#ffffff', 3: '#3a86ff', 4: '#003049', 5: '#e63946', 6: '#ffb703', 7: '#2a9d8f', 8: '#81b29a', 
+    9: '#00ffff', 10: '#4cc9f0', 11: '#7209b7', 12: '#f72585', 13: '#3a0ca3', 14: '#333333', 15: '#b0c4de', 
+    16: '#ffb703', 17: '#55ff55', 18: '#00ffff', 19: '#ff5500'
+};
+
+const TILE_SIZE = 40;
+const CANVAS = document.getElementById('gameCanvas');
+const CTX = CANVAS.getContext('2d');
+
+// STATE
+let gameLoopId;
+let lastTime = 0;
+let level = 1;
+let maze = [];
+let mazeW = 0, mazeH = 0;
+let player;
+let monsters = [];
+let traps = [];
+let items = [];
+let exitTile = {x:0, y:0};
+let camera = {x:0, y:0, scale: 1};
+let globalTrapTimer = 0;
+let screenFlash = 0;
+let screenFlashColor = '255, 255, 255';
+
+let debugMapVisible = false;
+let lastMapKey = false;
+let lastSkipKey = false;
+let hasRadar = false;
+let radarCooldown = 0;
+let radarActive = 0;
+
+let speedTimer = 0;
+let doomTimer = 0;
+let doomActive = false;
+
+// New Challenges Variables
+let eyeChallengeActive = false;
+let eyeState = 'none'; // 'waiting', 'closed', 'open'
+let eyeTimer = 0;
+
+let portalLocked = false;
+let hasKey = false;
+
+let hideEnergy = 10.0;
+const MAX_HIDE_ENERGY = 10.0;
+let bombCount = 0;
+
+const keys = { up: false, down: false, left: false, right: false, hide: false, bomb: false, map: false, skip: false };
+let lastBombState = false;
+
+window.addEventListener('keydown', e => handleKey(e.code, true));
+window.addEventListener('keyup', e => handleKey(e.code, false));
+
+function handleKey(code, isDown) {
+    if (code === 'ArrowUp' || code === 'KeyW') keys.up = isDown;
+    if (code === 'ArrowDown' || code === 'KeyS') keys.down = isDown;
+    if (code === 'ArrowLeft' || code === 'KeyA') keys.left = isDown;
+    if (code === 'ArrowRight' || code === 'KeyD') keys.right = isDown;
+    if (code === 'KeyQ') keys.hide = isDown;
+    if (code === 'KeyE') keys.bomb = isDown;
+    if (code === 'KeyM') keys.map = isDown;
+    if (code === 'KeyG') keys.skip = isDown;
+}
+
+function resize() {
+    CANVAS.width = window.innerWidth;
+    CANVAS.height = window.innerHeight;
+}
+window.addEventListener('resize', resize);
+resize();
+
+function generateMaze(w, h) {
+    let grid = [];
+    for (let y = 0; y < h; y++) {
+        let row = [];
+        for (let x = 0; x < w; x++) {
+            row.push({ x, y, walls: {top: true, right: true, bottom: true, left: true}, visited: false });
+        }
+        grid.push(row);
+    }
+
+    let stack = [];
+    let current = grid[0][0];
+    current.visited = true;
+
+    while (true) {
+        let unvisitedNeighbors = [];
+        let {x, y} = current;
+
+        if (y > 0 && !grid[y-1][x].visited) unvisitedNeighbors.push({cell: grid[y-1][x], dir: 'top'});
+        if (x < w - 1 && !grid[y][x+1].visited) unvisitedNeighbors.push({cell: grid[y][x+1], dir: 'right'});
+        if (y < h - 1 && !grid[y+1][x].visited) unvisitedNeighbors.push({cell: grid[y+1][x], dir: 'bottom'});
+        if (x > 0 && !grid[y][x-1].visited) unvisitedNeighbors.push({cell: grid[y][x-1], dir: 'left'});
+
+        if (unvisitedNeighbors.length > 0) {
+            let next = unvisitedNeighbors[Math.floor(Math.random() * unvisitedNeighbors.length)];
+            stack.push(current);
+            if (next.dir === 'top') { current.walls.top = false; next.cell.walls.bottom = false; }
+            else if (next.dir === 'right') { current.walls.right = false; next.cell.walls.left = false; }
+            else if (next.dir === 'bottom') { current.walls.bottom = false; next.cell.walls.top = false; }
+            else if (next.dir === 'left') { current.walls.left = false; next.cell.walls.right = false; }
+            current = next.cell;
+            current.visited = true;
+        } else if (stack.length > 0) {
+            current = stack.pop();
+        } else {
+            break;
+        }
+    }
+    return grid;
+}
+
+function getNextStepTowards(startX, startY, targetX, targetY) {
+    if (startX === targetX && startY === targetY) return {x: startX, y: startY};
+    let queue = [{x: startX, y: startY, path: []}];
+    let visited = new Set();
+    visited.add(`${startX},${startY}`);
+    let iterations = 0; const MAX_ITERATIONS = 800; 
+    while(queue.length > 0) {
+        iterations++; if(iterations > MAX_ITERATIONS) break;
+        let curr = queue.shift();
+        if (curr.x === targetX && curr.y === targetY) return curr.path.length > 0 ? curr.path[0] : {x: startX, y: startY};
+        let cell = maze[curr.y][curr.x];
+        let neighbors = [
+            {nx: curr.x, ny: curr.y - 1, wall: 'top'},
+            {nx: curr.x + 1, ny: curr.y, wall: 'right'},
+            {nx: curr.x, ny: curr.y + 1, wall: 'bottom'},
+            {nx: curr.x - 1, ny: curr.y, wall: 'left'}
+        ];
+        for (let n of neighbors) {
+            if (n.nx >= 0 && n.nx < mazeW && n.ny >= 0 && n.ny < mazeH) {
+                if (!cell.walls[n.wall] && !visited.has(`${n.nx},${n.ny}`)) {
+                    visited.add(`${n.nx},${n.ny}`);
+                    queue.push({x: n.nx, y: n.ny, path: [...curr.path, {x: n.nx, y: n.ny}]});
+                }
+            }
+        }
+    }
+    return {x: startX, y: startY};
+}
+
+function hasLOS(x1, y1, x2, y2) {
+    let dx = Math.abs(x2 - x1); let dy = Math.abs(y2 - y1);
+    let sx = (x1 < x2) ? 1 : -1; let sy = (y1 < y2) ? 1 : -1;
+    let err = dx - dy; let cx = x1; let cy = y1;
+    while (true) {
+        if (cx === x2 && cy === y2) return true;
+        let e2 = 2 * err; let nextX = cx; let nextY = cy;
+        if (e2 > -dy) {
+            err -= dy; nextX += sx;
+            let cell = maze[cy][cx];
+            if (sx === 1 && cell.walls.right) return false;
+            if (sx === -1 && cell.walls.left) return false;
+        }
+        if (e2 < dx) {
+            err += dx; nextY += sy;
+            let cell = maze[cy][nextX]; 
+            if (sy === 1 && cell.walls.bottom) return false;
+            if (sy === -1 && cell.walls.top) return false;
+        }
+        cx = nextX; cy = nextY;
+    }
+}
+
+class Entity {
+    constructor(x, y, speed, sprite) {
+        this.gx = x; this.gy = y;
+        this.x = x * TILE_SIZE; this.y = y * TILE_SIZE;
+        this.targetGx = x; this.targetGy = y;
+        this.speed = speed; this.sprite = sprite;
+        this.moving = false; this.animTimer = 0; this.isHiding = false;
+    }
+    update(dt) {
+        if (this.moving) {
+            this.animTimer += dt;
+            let tx = this.targetGx * TILE_SIZE; let ty = this.targetGy * TILE_SIZE;
+            let dx = tx - this.x; let dy = ty - this.y;
+            let dist = Math.sqrt(dx*dx + dy*dy);
+            let moveAmt = this.speed * dt;
+            if (dist <= moveAmt) {
+                this.x = tx; this.y = ty;
+                this.gx = this.targetGx; this.gy = this.targetGy;
+                this.moving = false;
+            } else {
+                this.x += (dx / dist) * moveAmt; this.y += (dy / dist) * moveAmt;
+            }
+        }
+    }
+    tryMove(dir) {
+        if (this.moving) return;
+        let cell = maze[this.gy][this.gx];
+        if (dir === 'up' && !cell.walls.top) { this.targetGy--; this.moving = true; }
+        else if (dir === 'right' && !cell.walls.right) { this.targetGx++; this.moving = true; }
+        else if (dir === 'down' && !cell.walls.bottom) { this.targetGy++; this.moving = true; }
+        else if (dir === 'left' && !cell.walls.left) { this.targetGx--; this.moving = true; }
+    }
+    draw(ctx) {
+        let bob = this.moving ? Math.sin(this.animTimer * 15) * 3 : 0;
+        if (this.isHiding) ctx.globalAlpha = 0.4;
+        drawSprite(ctx, this.sprite, this.x + TILE_SIZE/2, this.y + TILE_SIZE/2 + bob, TILE_SIZE * 0.8);
+        if (this.isHiding) ctx.globalAlpha = 1.0;
+    }
+}
+
+class Monster extends Entity {
+    constructor(x, y, level) {
+        super(x, y, 60 + (level * 8), SPRITES.monster);
+        this.state = 'roam'; this.chaseTimer = 0;
+        this.lastKnownPlayerX = x; this.lastKnownPlayerY = y; this.moveDelay = 0;
+    }
+    updateAI(dt, playerObj) {
+        super.update(dt);
+        if (this.moving) return;
+        this.moveDelay -= dt; if (this.moveDelay > 0) return;
+        let seesPlayer = false;
+        let distToPlayer = Math.abs(this.gx - playerObj.gx) + Math.abs(this.gy - playerObj.gy);
+        
+        if (doomActive) seesPlayer = true;
+        else if (distToPlayer < 12 && !playerObj.isHiding) seesPlayer = hasLOS(this.gx, this.gy, playerObj.gx, playerObj.gy);
+
+        if (seesPlayer) {
+            this.state = 'chase'; this.chaseTimer = 10.0;
+            this.lastKnownPlayerX = playerObj.gx; this.lastKnownPlayerY = playerObj.gy;
+        } else if (this.state === 'chase') {
+            this.chaseTimer -= dt; if (this.chaseTimer <= 0) this.state = 'roam';
+        }
+
+        let nextMove = null;
+        if (this.state === 'chase') {
+            let nextStep = getNextStepTowards(this.gx, this.gy, this.lastKnownPlayerX, this.lastKnownPlayerY);
+            if (nextStep.x > this.gx) nextMove = 'right'; else if (nextStep.x < this.gx) nextMove = 'left';
+            else if (nextStep.y > this.gy) nextMove = 'down'; else if (nextStep.y < this.gy) nextMove = 'up';
+            else this.state = 'roam';
+        } 
+        
+        if (this.state === 'roam' || !nextMove) {
+            let cell = maze[this.gy][this.gx]; let options = [];
+            if (!cell.walls.top) options.push('up'); if (!cell.walls.right) options.push('right');
+            if (!cell.walls.bottom) options.push('down'); if (!cell.walls.left) options.push('left');
+            if (options.length > 0) nextMove = options[Math.floor(Math.random() * options.length)];
+        }
+        if (nextMove) { this.tryMove(nextMove); this.moveDelay = 0.1; }
+    }
+}
+
+class Chaser extends Entity {
+    constructor(x, y) { super(x, y, 35, SPRITES.chaserIdle); this.state = 'idle'; this.currentDir = null; }
+    updateAI(dt, playerObj) {
+        super.update(dt); if (this.moving) return;
+        let distToPlayer = Math.abs(this.gx - playerObj.gx) + Math.abs(this.gy - playerObj.gy);
+        let nextMove = null;
+
+        if (doomActive || (distToPlayer <= 3 && !playerObj.isHiding)) {
+            this.state = 'charge'; this.sprite = SPRITES.chaserAttack;
+            let nextStep = getNextStepTowards(this.gx, this.gy, playerObj.gx, playerObj.gy);
+            if (nextStep.x > this.gx) nextMove = 'right'; else if (nextStep.x < this.gx) nextMove = 'left';
+            else if (nextStep.y > this.gy) nextMove = 'down'; else if (nextStep.y < this.gy) nextMove = 'up';
+            if (nextMove) {
+                if (this.currentDir && this.currentDir !== nextMove) this.speed = 90; 
+                else this.speed = 300; 
+            }
+        } else {
+            this.state = 'idle'; this.speed = 35; this.sprite = SPRITES.chaserIdle;
+            let cell = maze[this.gy][this.gx]; let options = [];
+            if (!cell.walls.top) options.push('up'); if (!cell.walls.right) options.push('right');
+            if (!cell.walls.bottom) options.push('down'); if (!cell.walls.left) options.push('left');
+            if (options.length > 1 && this.currentDir) {
+                let reverse = {up:'down', down:'up', left:'right', right:'left'}[this.currentDir];
+                let noRev = options.filter(o => o !== reverse);
+                if (noRev.length > 0) options = noRev;
+            }
+            if (options.length > 0) nextMove = options[Math.floor(Math.random() * options.length)];
+        }
+        if (nextMove) { this.tryMove(nextMove); this.currentDir = nextMove; }
+    }
+}
+
+class Dart extends Entity {
+    constructor(x, y) { super(x, y, 400, SPRITES.dart); this.currentDir = null; }
+    updateAI(dt, playerObj) {
+        super.update(dt); if (this.moving) return;
+        if (doomActive) {
+            let nextStep = getNextStepTowards(this.gx, this.gy, playerObj.gx, playerObj.gy);
+            if (nextStep.x > this.gx) this.tryMove('right'); else if (nextStep.x < this.gx) this.tryMove('left');
+            else if (nextStep.y > this.gy) this.tryMove('down'); else if (nextStep.y < this.gy) this.tryMove('up');
+            return;
+        }
+        let cell = maze[this.gy][this.gx]; let options = [];
+        if (!cell.walls.top) options.push('up'); if (!cell.walls.right) options.push('right');
+        if (!cell.walls.bottom) options.push('down'); if (!cell.walls.left) options.push('left');
+        if (this.currentDir && options.includes(this.currentDir)) this.tryMove(this.currentDir);
+        else if (options.length > 0) {
+            this.currentDir = options[Math.floor(Math.random() * options.length)];
+            this.tryMove(this.currentDir);
+        }
+    }
+}
+
+class Ticker extends Entity {
+    constructor(x, y) { super(x, y, 60, SPRITES.ticker); }
+    updateAI(dt, playerObj) {
+        super.update(dt); if (this.moving) return;
+        let nextMove = null;
+        let nextStep = getNextStepTowards(this.gx, this.gy, playerObj.gx, playerObj.gy);
+        if (nextStep.x > this.gx) nextMove = 'right'; else if (nextStep.x < this.gx) nextMove = 'left';
+        else if (nextStep.y > this.gy) nextMove = 'down'; else if (nextStep.y < this.gy) nextMove = 'up';
+        if (nextMove) this.tryMove(nextMove);
+    }
+}
+
+function drawSprite(ctx, spriteMatrix, cx, cy, size) {
+    let pixelSize = size / 8;
+    let startX = cx - size / 2; let startY = cy - size / 2;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            let colorIdx = spriteMatrix[r][c];
+            if (colorIdx !== 0) {
+                ctx.fillStyle = PALETTE[colorIdx];
+                ctx.fillRect(startX + c * pixelSize, startY + r * pixelSize, pixelSize+0.5, pixelSize+0.5);
+            }
+        }
+    }
+}
+
+function startLevel(lvl) {
+    level = lvl;
+    document.getElementById('levelDisplay').innerText = `Level: ${level}`;
+    document.getElementById('statusDisplay').innerText = "";
+    document.getElementById('doomDisplay').style.display = "none";
+    
+    // Size logic: Stops growing at Level 5
+    let cappedLevel = Math.min(level, 5);
+    mazeW = 6 + (cappedLevel * 2);
+    mazeH = 6 + (cappedLevel * 2);
+
+    maze = generateMaze(mazeW, mazeH);
+    player = new Entity(0, 0, 150, SPRITES.player);
+    exitTile = { x: mazeW - 1, y: mazeH - 1 };
+    
+    hideEnergy = MAX_HIDE_ENERGY; speedTimer = 0; doomTimer = 0; doomActive = false;
+    debugMapVisible = false; lastMapKey = false; lastSkipKey = false;
+    items = []; traps = []; monsters = [];
+    
+    // New Challenges Logic
+    portalLocked = (level >= 5 && Math.random() < 0.25);
+    hasKey = false;
+    
+    eyeChallengeActive = (level >= 5 && Math.random() < 0.40);
+    if (eyeChallengeActive) {
+        eyeState = 'waiting';
+        eyeTimer = 5 + Math.random() * 195;
+    } else {
+        eyeState = 'none';
+    }
+
+    if (level === 1) {
+        hasRadar = false; bombCount = 0;
+        document.getElementById('radarDisplay').style.display = 'none';
+        radarCooldown = 0; radarActive = 0;
+        // Spawn radar randomly on level 1, away from start
+        let rx = Math.floor(Math.random() * (mazeW - 2)) + 2;
+        let ry = Math.floor(Math.random() * (mazeH - 2)) + 2;
+        items.push({ type: 'radar', x: rx, y: ry });
+    }
+
+    if (portalLocked) {
+        let kx = Math.floor(Math.random() * (mazeW - 1)) + 1;
+        let ky = Math.floor(Math.random() * (mazeH - 1)) + 1;
+        items.push({ type: 'key', x: kx, y: ky });
+    }
+
+    if (level > 3 && !hasRadar && Math.random() < 0.25) {
+        items.push({ type: 'radar', x: Math.floor(Math.random() * mazeW), y: Math.floor(Math.random() * mazeH) });
+    }
+    
+    let numBombs = Math.floor(Math.random() * (level / 2));
+    for(let i=0; i<numBombs; i++) items.push({ type: 'bomb', x: Math.floor(Math.random() * mazeW), y: Math.floor(Math.random() * mazeH) });
+
+    let extraItemsCount = Math.floor(Math.random() * 3) + 1;
+    for(let i=0; i<extraItemsCount; i++) {
+        let type = Math.random() > 0.5 ? 'battery' : 'boots';
+        items.push({ type: type, x: Math.floor(Math.random() * mazeW), y: Math.floor(Math.random() * mazeH) });
+    }
+
+    if (level >= 3) {
+        let numTraps = Math.floor(level * 1.5);
+        for(let i=0; i<numTraps; i++) {
+            let tx = Math.floor(Math.random() * mazeW); let ty = Math.floor(Math.random() * mazeH);
+            if ((tx !== 0 || ty !== 0) && (tx !== exitTile.x || ty !== exitTile.y)) traps.push({ x: tx, y: ty });
+        }
+    }
+
+    if (level >= 3) {
+        let numMonsters = Math.floor(level / 2);
+        for (let i = 0; i < numMonsters; i++) {
+            let mx = Math.floor(mazeW / 2) + Math.floor(Math.random() * (mazeW / 2));
+            let my = Math.floor(mazeH / 2) + Math.floor(Math.random() * (mazeH / 2));
+            let roll = Math.random();
+            if (roll < 0.15) monsters.push(new Chaser(mx, my));
+            else if (roll < 0.35) monsters.push(new Dart(mx, my)); 
+            else if (roll < 0.45) monsters.push(new Ticker(mx, my)); 
+            else monsters.push(new Monster(mx, my, level));
+        }
+    }
+    updateUI();
+}
+
+function updateUI() {
+    let hideDisplay = document.getElementById('hideDisplay');
+    hideDisplay.innerText = `HIDE (Q): ${Math.floor((hideEnergy/MAX_HIDE_ENERGY)*100)}%`;
+    if (player.isHiding) hideDisplay.style.color = '#55ff55';
+    else if (hasKey) { hideDisplay.style.color = '#ff3333'; hideDisplay.innerText = "HIDE: DISABLED (KEY)"; }
+    else if (hideEnergy < MAX_HIDE_ENERGY) hideDisplay.style.color = '#ffaa55';
+    else hideDisplay.style.color = '#aaaaaa';
+
+    document.getElementById('bombDisplay').innerText = `BOMBS (E): ${bombCount}`;
+    
+    let statDisp = document.getElementById('statusDisplay');
+    if (portalLocked && !hasKey) statDisp.innerText = `PORTAL LOCKED - FIND KEY`;
+    else if (hasKey) statDisp.innerText = `KEY ACQUIRED`;
+    else if (speedTimer > 0) statDisp.innerText = `SPEED BOOST: ${Math.ceil(speedTimer)}s`;
+    else statDisp.innerText = ``;
+
+    let doomDisplay = document.getElementById('doomDisplay');
+    if (doomTimer > 0) {
+        doomDisplay.style.display = 'block'; doomDisplay.style.color = '#ffaa00';
+        doomDisplay.innerText = `⚠️ DOOM IN: ${Math.ceil(doomTimer)}s ⚠️`;
+    } else if (doomActive) {
+        doomDisplay.style.display = 'block'; doomDisplay.style.color = '#ff3333';
+        doomDisplay.innerText = `BLOOD MOON ACTIVE! RUN!`;
+    } else {
+        doomDisplay.style.display = 'none';
+    }
+}
+
+function gameOver(won) {
+    if (won) {
+        screenFlash = 1.0; screenFlashColor = '0, 255, 0';
+        startLevel(level + 1);
+    } else {
+        screenFlash = 1.0; screenFlashColor = '255, 0, 0';
+        startLevel(1);
+    }
+}
+
+function update(dt) {
+    if (screenFlash > 0) screenFlash -= dt;
+
+    if (keys.skip && !lastSkipKey) { lastSkipKey = true; startLevel(level + 1); return; }
+    lastSkipKey = keys.skip;
+
+    if (keys.map && !lastMapKey) debugMapVisible = !debugMapVisible;
+    lastMapKey = keys.map;
+
+    if (speedTimer > 0) { speedTimer -= dt; if (speedTimer <= 0) player.speed = 150; }
+    if (doomTimer > 0) {
+        doomTimer -= dt;
+        if (doomTimer <= 0) { doomTimer = 0; doomActive = true; screenFlash = 0.5; screenFlashColor = '255, 0, 0'; }
+    }
+
+    // Eye Challenge Logic
+    if (eyeChallengeActive) {
+        if (eyeState === 'waiting') {
+            eyeTimer -= dt;
+            if (eyeTimer <= 0) { eyeState = 'closed'; eyeTimer = 2.0; }
+        } else if (eyeState === 'closed') {
+            eyeTimer -= dt;
+            if (eyeTimer <= 0) { eyeState = 'open'; eyeTimer = 2.0; }
+        } else if (eyeState === 'open') {
+            eyeTimer -= dt;
+            if (player.moving || player.isHiding) {
+                if (!doomActive) {
+                    doomActive = true; screenFlash = 0.5; screenFlashColor = '255, 0, 0';
+                }
+                eyeState = 'waiting'; eyeTimer = 5 + Math.random() * 195;
+            } else if (eyeTimer <= 0) {
+                eyeState = 'waiting'; eyeTimer = 5 + Math.random() * 195;
+            }
+        }
+    }
+
+    if (keys.bomb && !lastBombState && bombCount > 0 && !player.isHiding) {
+        bombCount--; screenFlash = 0.3; screenFlashColor = '255, 255, 255';
+        let cx = player.gx; let cy = player.gy; let cell = maze[cy][cx];
+        cell.walls.top = false; cell.walls.bottom = false; cell.walls.left = false; cell.walls.right = false;
+        if (cy > 0) maze[cy-1][cx].walls.bottom = false;
+        if (cy < mazeH-1) maze[cy+1][cx].walls.top = false;
+        if (cx > 0) maze[cy][cx-1].walls.right = false;
+        if (cx < mazeW-1) maze[cy][cx+1].walls.left = false;
+    }
+    lastBombState = keys.bomb;
+
+    if (!player.moving && !player.isHiding) {
+        if (keys.up) player.tryMove('up');
+        else if (keys.right) player.tryMove('right');
+        else if (keys.down) player.tryMove('down');
+        else if (keys.left) player.tryMove('left');
+    }
+
+    // Key disables hiding
+    if (keys.hide && hideEnergy > 0 && !hasKey) {
+        player.isHiding = true; hideEnergy -= dt;
+        if (hideEnergy < 0) hideEnergy = 0;
+    } else {
+        player.isHiding = false;
+        if (!keys.hide && hideEnergy < MAX_HIDE_ENERGY) {
+            hideEnergy += dt * 2.0; 
+            if (hideEnergy > MAX_HIDE_ENERGY) hideEnergy = MAX_HIDE_ENERGY;
+        }
+    }
+    
+    player.update(dt); updateUI();
+
+    globalTrapTimer += dt; let trapsActive = (globalTrapTimer % 3.0) > 1.5;
+    if (trapsActive && !player.moving && !player.isHiding) {
+        for (let t of traps) if (player.gx === t.x && player.gy === t.y) { gameOver(false); return; }
+    }
+
+    if (!player.moving && player.gx === exitTile.x && player.gy === exitTile.y) {
+        if (!portalLocked || hasKey) { gameOver(true); return; }
+    }
+
+    for (let i = items.length - 1; i >= 0; i--) {
+        let it = items[i];
+        if (!player.moving && player.gx === it.x && player.gy === it.y) {
+            if (it.type === 'radar') {
+                hasRadar = true; document.getElementById('radarDisplay').style.display = 'block'; radarCooldown = 10;
+            } else if (it.type === 'bomb') bombCount++;
+            else if (it.type === 'battery') { hideEnergy = MAX_HIDE_ENERGY; screenFlash = 0.2; screenFlashColor = '85, 255, 85'; }
+            else if (it.type === 'boots') { speedTimer = 10.0; player.speed = 250; screenFlash = 0.2; screenFlashColor = '0, 255, 255'; }
+            else if (it.type === 'key') { hasKey = true; screenFlash = 0.2; screenFlashColor = '255, 215, 0'; }
+            items.splice(i, 1); updateUI();
+        }
+    }
+
+    if (hasRadar) {
+        radarCooldown += dt;
+        if (radarCooldown >= 10.0) { radarCooldown = 0; radarActive = 2.0; }
+        if (radarActive > 0) radarActive -= dt;
+    }
+
+    for (let i = monsters.length - 1; i >= 0; i--) {
+        let m = monsters[i]; m.updateAI(dt, player);
+        let dx = m.x - player.x; let dy = m.y - player.y;
+        if (Math.sqrt(dx*dx + dy*dy) < TILE_SIZE * 0.6) {
+            if (m instanceof Ticker && !player.isHiding) {
+                screenFlash = 0.5; screenFlashColor = '255, 85, 0'; doomTimer = 60.0; doomActive = false;
+                let cx = m.gx; let cy = m.gy;
+                for (let y = Math.max(0, cy - 1); y <= Math.min(mazeH - 1, cy + 1); y++) {
+                    for (let x = Math.max(0, cx - 1); x <= Math.min(mazeW - 1, cx + 1); x++) {
+                        let cell = maze[y][x];
+                        cell.walls.top = false; cell.walls.bottom = false; cell.walls.left = false; cell.walls.right = false;
+                        if (y > 0) maze[y-1][x].walls.bottom = false;
+                        if (y < mazeH-1) maze[y+1][x].walls.top = false;
+                        if (x > 0) maze[y][x-1].walls.right = false;
+                        if (x < mazeW-1) maze[y][x+1].walls.left = false;
+                    }
+                }
+                monsters.splice(i, 1); updateUI();
+            } else if (!player.isHiding || doomActive) {
+                gameOver(false); return;
+            }
+        }
+    }
+
+    if (level < 3 || debugMapVisible) {
+        let scaleX = CANVAS.width / (mazeW * TILE_SIZE); let scaleY = CANVAS.height / (mazeH * TILE_SIZE);
+        camera.scale = Math.min(scaleX, scaleY) * 0.9; 
+        camera.x = (CANVAS.width - (mazeW * TILE_SIZE * camera.scale)) / 2; camera.y = (CANVAS.height - (mazeH * TILE_SIZE * camera.scale)) / 2;
+    } else {
+        camera.scale = 1.8;
+        let targetCamX = CANVAS.width/2 - (player.x + TILE_SIZE/2) * camera.scale;
+        let targetCamY = CANVAS.height/2 - (player.y + TILE_SIZE/2) * camera.scale;
+        camera.x += (targetCamX - camera.x) * 5 * dt; camera.y += (targetCamY - camera.y) * 5 * dt;
+    }
+}
+
+function draw() {
+    CTX.fillStyle = '#050510'; CTX.fillRect(0, 0, CANVAS.width, CANVAS.height);
+    CTX.save();
+    CTX.translate(camera.x, camera.y); CTX.scale(camera.scale, camera.scale);
+
+    CTX.lineWidth = 4;
+    for (let y = 0; y < mazeH; y++) {
+        for (let x = 0; x < mazeW; x++) {
+            let px = x * TILE_SIZE; let py = y * TILE_SIZE;
+            CTX.fillStyle = ((x+y)%2===0) ? '#1a1a2e' : '#16213e'; CTX.fillRect(px, py, TILE_SIZE, TILE_SIZE);
+            CTX.strokeStyle = '#0f3460'; if(doomActive) CTX.strokeStyle = '#4a0000'; 
+            let cell = maze[y][x];
+            CTX.beginPath();
+            if (cell.walls.top) { CTX.moveTo(px, py); CTX.lineTo(px + TILE_SIZE, py); }
+            if (cell.walls.right) { CTX.moveTo(px + TILE_SIZE, py); CTX.lineTo(px + TILE_SIZE, py + TILE_SIZE); }
+            if (cell.walls.bottom) { CTX.moveTo(px, py + TILE_SIZE); CTX.lineTo(px + TILE_SIZE, py + TILE_SIZE); }
+            if (cell.walls.left) { CTX.moveTo(px, py); CTX.lineTo(px, py + TILE_SIZE); }
+            CTX.stroke();
+        }
+    }
+
+    let trapsActive = (globalTrapTimer % 3.0) > 1.5;
+    for (let t of traps) {
+        if (trapsActive) drawSprite(CTX, SPRITES.spike, t.x * TILE_SIZE + TILE_SIZE/2, t.y * TILE_SIZE + TILE_SIZE/2, TILE_SIZE * 0.9);
+        else { CTX.fillStyle = '#0a0a1a'; CTX.fillRect(t.x * TILE_SIZE + TILE_SIZE*0.2, t.y * TILE_SIZE + TILE_SIZE*0.2, TILE_SIZE*0.6, TILE_SIZE*0.6); }
+    }
+
+    let bob = Math.sin(Date.now() / 200) * 3;
+    drawSprite(CTX, SPRITES.portal, exitTile.x * TILE_SIZE + TILE_SIZE/2, exitTile.y * TILE_SIZE + TILE_SIZE/2 + bob, TILE_SIZE * 0.8);
+    if (portalLocked && !hasKey) {
+        drawSprite(CTX, SPRITES.lock, exitTile.x * TILE_SIZE + TILE_SIZE/2, exitTile.y * TILE_SIZE + TILE_SIZE/2 + bob, TILE_SIZE * 0.5);
+    }
+
+    for (let it of items) {
+        let rBob = Math.sin(Date.now() / 150) * 4;
+        let itSprite = SPRITES[it.type];
+        if (itSprite) drawSprite(CTX, itSprite, it.x * TILE_SIZE + TILE_SIZE/2, it.y * TILE_SIZE + TILE_SIZE/2 + rBob, TILE_SIZE * 0.7);
+    }
+
+    player.draw(CTX);
+    for (let m of monsters) m.draw(CTX);
+
+    if (level >= 3 && !doomActive && !debugMapVisible) {
+        let pCenterX = player.x + TILE_SIZE/2; let pCenterY = player.y + TILE_SIZE/2;
+        let lightRadius = TILE_SIZE * 4.5;
+        let segments = []; let pGx = Math.floor(pCenterX / TILE_SIZE); let pGy = Math.floor(pCenterY / TILE_SIZE);
+        let viewRadius = Math.ceil(lightRadius / TILE_SIZE) + 1;
+        for (let y = Math.max(0, pGy - viewRadius); y <= Math.min(mazeH - 1, pGy + viewRadius); y++) {
+            for (let x = Math.max(0, pGx - viewRadius); x <= Math.min(mazeW - 1, pGx + viewRadius); x++) {
+                let cell = maze[y][x]; let px = x * TILE_SIZE; let py = y * TILE_SIZE;
+                if (cell.walls.top) segments.push({x1: px, y1: py, x2: px + TILE_SIZE, y2: py});
+                if (cell.walls.right) segments.push({x1: px + TILE_SIZE, y1: py, x2: px + TILE_SIZE, y2: py + TILE_SIZE});
+                if (cell.walls.bottom) segments.push({x1: px, y1: py + TILE_SIZE, x2: px + TILE_SIZE, y2: py + TILE_SIZE});
+                if (cell.walls.left) segments.push({x1: px, y1: py, x2: px, y2: py + TILE_SIZE});
+            }
+        }
+        let md = lightRadius;
+        segments.push({x1: pCenterX-md, y1: pCenterY-md, x2: pCenterX+md, y2: pCenterY-md});
+        segments.push({x1: pCenterX+md, y1: pCenterY-md, x2: pCenterX+md, y2: pCenterY+md});
+        segments.push({x1: pCenterX+md, y1: pCenterY+md, x2: pCenterX-md, y2: pCenterY+md});
+        segments.push({x1: pCenterX-md, y1: pCenterY-md, x2: pCenterX-md, y2: pCenterY+md});
+
+        let points = []; let rayCount = 360; 
+        for(let i=0; i<rayCount; i++) {
+            let angle = (i / rayCount) * Math.PI * 2;
+            let dx = Math.cos(angle); let dy = Math.sin(angle);
+            let closestDist = lightRadius;
+            for(let seg of segments) {
+                let r_px = pCenterX, r_py = pCenterY;
+                let s_px = seg.x1, s_py = seg.y1; let s_dx = seg.x2 - seg.x1, s_dy = seg.y2 - seg.y1;
+                let T2 = dx * s_dy - dy * s_dx; if (T2 === 0) continue; 
+                let T1 = (s_px - r_px) * s_dy - (s_py - r_py) * s_dx; let u = T1 / T2; 
+                let U1 = (s_px - r_px) * dy - (s_py - r_py) * dx; let v = U1 / T2;
+                if (u > 0.001 && v >= 0 && v <= 1) { if (u < closestDist) closestDist = u; }
+            }
+            points.push({ x: pCenterX + dx * closestDist, y: pCenterY + dy * closestDist });
+        }
+
+        CTX.fillStyle = '#000000'; CTX.beginPath();
+        let viewLeft = -camera.x / camera.scale - 100; let viewTop = -camera.y / camera.scale - 100;
+        let viewRight = viewLeft + CANVAS.width / camera.scale + 200; let viewBottom = viewTop + CANVAS.height / camera.scale + 200;
+        CTX.moveTo(viewLeft, viewTop); CTX.lineTo(viewRight, viewTop); CTX.lineTo(viewRight, viewBottom); CTX.lineTo(viewLeft, viewBottom); CTX.closePath();
+        if (points.length > 0) {
+            CTX.moveTo(points[0].x, points[0].y);
+            for (let i = points.length - 1; i >= 0; i--) CTX.lineTo(points[i].x, points[i].y);
+            CTX.closePath();
+        }
+        CTX.fill('evenodd');
+
+        let grad = CTX.createRadialGradient(pCenterX, pCenterY, 0, pCenterX, pCenterY, lightRadius);
+        grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(0.7, 'rgba(0,0,0,0.5)'); grad.addColorStop(1, 'rgba(0,0,0,1)');
+        CTX.fillStyle = grad; CTX.fillRect(pCenterX - lightRadius, pCenterY - lightRadius, lightRadius * 2, lightRadius * 2);
+    }
+    CTX.restore();
+
+    if (level >= 3 && !doomActive && !debugMapVisible) {
+        let vignette = CTX.createRadialGradient(CANVAS.width/2, CANVAS.height/2, CANVAS.height*0.2, CANVAS.width/2, CANVAS.height/2, CANVAS.height*0.8);
+        vignette.addColorStop(0, 'rgba(0,0,0,0)'); vignette.addColorStop(1, 'rgba(0,0,0,0.8)');
+        CTX.fillStyle = vignette; CTX.fillRect(0,0,CANVAS.width, CANVAS.height);
+    } else if (doomActive && !debugMapVisible) {
+        let vignette = CTX.createRadialGradient(CANVAS.width/2, CANVAS.height/2, CANVAS.height*0.1, CANVAS.width/2, CANVAS.height/2, CANVAS.height);
+        vignette.addColorStop(0, 'rgba(255,0,0,0.15)'); vignette.addColorStop(1, 'rgba(255,0,0,0.5)');
+        CTX.fillStyle = vignette; CTX.fillRect(0,0,CANVAS.width, CANVAS.height);
+    }
+
+    if (hasRadar && radarActive > 0 && !doomActive && !debugMapVisible) {
+        let pulseAlpha = (radarActive / 2.0) * 0.15;
+        CTX.fillStyle = `rgba(0, 255, 255, ${pulseAlpha})`; CTX.fillRect(0, 0, CANVAS.width, CANVAS.height);
+        if (Math.floor(radarActive * 5) % 2 !== 0) {
+            CTX.save(); CTX.translate(camera.x, camera.y); CTX.scale(camera.scale, camera.scale);
+            let pCenterX = player.x + TILE_SIZE/2; let pCenterY = player.y + TILE_SIZE/2;
+            let arrowRadius = TILE_SIZE * 1.5;
+            const drawArrow = (tx, ty, color) => {
+                let dx = tx - pCenterX; let dy = ty - pCenterY; let angle = Math.atan2(dy, dx);
+                CTX.save(); CTX.translate(pCenterX + Math.cos(angle) * arrowRadius, pCenterY + Math.sin(angle) * arrowRadius); CTX.rotate(angle);
+                CTX.fillStyle = color; CTX.beginPath(); CTX.moveTo(10, 0); CTX.lineTo(-6, -6); CTX.lineTo(-6, 6); CTX.closePath(); CTX.fill(); CTX.restore();
+            };
+            drawArrow(exitTile.x * TILE_SIZE + TILE_SIZE/2, exitTile.y * TILE_SIZE + TILE_SIZE/2, '#2a9d8f');
+            for (let m of monsters) drawArrow(m.x + TILE_SIZE/2, m.y + TILE_SIZE/2, '#ff3333');
+            CTX.restore();
+        }
+    }
+
+    // DRAW THE EYE OVERLAY
+    if (eyeChallengeActive && (eyeState === 'closed' || eyeState === 'open')) {
+        CTX.save();
+        CTX.fillStyle = 'rgba(0, 0, 0, 0.6)';
+        CTX.fillRect(0, 0, CANVAS.width, CANVAS.height);
+        
+        let cx = CANVAS.width / 2;
+        let cy = CANVAS.height / 3;
+        
+        CTX.lineWidth = 6;
+        CTX.strokeStyle = '#fff';
+        CTX.beginPath();
+        if (eyeState === 'closed') {
+            CTX.moveTo(cx - 80, cy);
+            CTX.quadraticCurveTo(cx, cy + 40, cx + 80, cy);
+            CTX.stroke();
+        } else if (eyeState === 'open') {
+            CTX.moveTo(cx - 100, cy);
+            CTX.quadraticCurveTo(cx, cy - 60, cx + 100, cy);
+            CTX.quadraticCurveTo(cx, cy + 60, cx - 100, cy);
+            CTX.fillStyle = '#0a0a0a';
+            CTX.fill();
+            CTX.stroke();
+            
+            // Iris & Pupil
+            CTX.beginPath();
+            CTX.arc(cx, cy, 30, 0, Math.PI * 2);
+            CTX.fillStyle = '#cc0000';
+            CTX.fill();
+            CTX.beginPath();
+            CTX.arc(cx, cy, 12, 0, Math.PI * 2);
+            CTX.fillStyle = '#000';
+            CTX.fill();
+            
+            // Screen Flash slightly red
+            CTX.fillStyle = 'rgba(255, 0, 0, 0.1)';
+            CTX.fillRect(0, 0, CANVAS.width, CANVAS.height);
+        }
+        CTX.restore();
+    }
+
+    if (screenFlash > 0) {
+        CTX.fillStyle = `rgba(${screenFlashColor}, ${screenFlash * 3})`;
+        CTX.fillRect(0,0, CANVAS.width, CANVAS.height);
+    }
+}
+
+function loop(timestamp) {
+    let dt = (timestamp - lastTime) / 1000;
+    lastTime = timestamp;
+    if (dt > 0.1) dt = 0.1;
+    update(dt); draw();
+    gameLoopId = requestAnimationFrame(loop);
+}
+
+// Start game instantly instead of relying on the button overlay
+startLevel(1);
+lastTime = performance.now();
+loop(lastTime);
+
+</script>
+</body>
+</html>
+
+
